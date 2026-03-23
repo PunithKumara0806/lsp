@@ -47,7 +47,7 @@ pub struct RequestMessage {
     jsonrpc:String,
     id:RequestId,
     method: String,
-    params:Option<RequestEnum>
+    params: Value,
 }
 
 impl RequestMessage {
@@ -58,7 +58,7 @@ impl RequestMessage {
     pub fn getMethod(&self) -> String{
         return self.method.clone();
     }
-    pub fn getParams(&self) -> Option<RequestEnum> {
+    pub fn getParam(&self) -> Value {
         return self.params.clone();
     }
 }
@@ -143,6 +143,7 @@ impl Default for ResponseMessage {
 #[serde(untagged)]
 pub enum ResponseEnum {
     Initialize(InitializeResult),
+    Completion(Vec<CompletionItem>),
 }
 
 #[derive(Debug,Deserialize,Serialize)]
@@ -228,12 +229,42 @@ impl TextDocumentSyncOptions {
 pub struct ServerCapabilities {
     positionEncoding: String,
     textDocumentSync: TextDocumentSyncEnum,
+    completionProvider: CompletionOptions,
 }
 impl Default for ServerCapabilities {
     fn default() -> ServerCapabilities {
         ServerCapabilities {
             positionEncoding: String::from("utf-8"), 
             textDocumentSync: TextDocumentSyncEnum::options_incremental(true),
+            completionProvider: CompletionOptions::default(),
+        }
+    }
+}
+
+#[derive(Debug,Deserialize,Serialize,Clone)]
+pub struct CompletionOptions {
+    // workDoneProgress: bool,
+    resolveProvider: bool,
+    triggerCharacters: Vec<String>,
+}
+
+impl CompletionOptions {
+    fn triggers() -> Vec<String>{
+        let trigger = [".",","];
+        let mut v = Vec::new();
+        for t in trigger.iter() {
+            v.push(String::from(*t));
+        }
+        return v;
+    }
+}
+
+impl Default for CompletionOptions {
+    fn default() -> CompletionOptions {
+        CompletionOptions {
+            // workDoneProgress: false,
+            resolveProvider: true,
+            triggerCharacters: CompletionOptions::triggers(),
         }
     }
 }
@@ -370,6 +401,16 @@ impl InitializeParam {
     pub fn clientInfo(&self) -> String {
         format!("{}",self.clientInfo)
     }
+}
+
+#[derive(Debug,Deserialize,Serialize,Clone)]
+pub struct CompletionParam {
+}
+
+#[derive(Debug,Deserialize,Serialize,Clone)]
+pub struct CompletionItem {
+    pub label: String,
+    pub documentation: String
 }
 
 

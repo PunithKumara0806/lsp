@@ -48,7 +48,7 @@ fn parseHeader(stdin: &mut Stdin) -> Result<Header>{
 fn processMessage(stdin: &mut Stdin, log_file: &mut File, data_log_file: &mut File) -> std::io::Result<()>{
     let header = parseHeader(stdin)?;
     //TODO: make it dynamic
-    let mut buffer = Vec::with_capacity(5000);
+    let mut buffer = Vec::new();
     buffer.resize(header.content_length,0);
     stdin.read_exact(&mut buffer).unwrap();
     log_info(data_log_file,&format!("<\n{}\n",(String::from_utf8((buffer.as_slice()).to_vec()).unwrap())));
@@ -81,11 +81,25 @@ fn processMessage(stdin: &mut Stdin, log_file: &mut File, data_log_file: &mut Fi
 
 fn processRequest(res: RequestMessage, stdin: &mut Stdin, log_file: &mut File, data_log_file: &mut File) -> std::io::Result<()>{
     // type of request
-    match res.getParams().unwrap() {
-        RequestEnum::Initialize(param) => {
+    log_info(log_file,&format!("Request : {}\n",res.getMethod()));
+    match res.getMethod().as_str() {
+        "initialize" => {
+            let param = serde_json::from_value::<InitializeParam>(res.getParam())?;
             respond_initialize(stdin,res.getId(),param,log_file,data_log_file)?;
         }
+        "textDocument/completion" | "completionItem/resolve" => {
+            let param = serde_json::from_value::<CompletionParam>(res.getParam())?;
+            respond_completion(res.getId(),param,log_file,data_log_file)?;
+        }
+        &_ => {}
     }
+    Ok(())
+}
+
+fn write_message(out: &mut impl Write, msg: &str) -> std::io::Result<()> {
+    out.write_all(&format!("Content-Length: {}\r\n\r\n",msg.len()).into_bytes())?;
+    out.write_all(msg.as_bytes())?;
+    out.flush();
     Ok(())
 }
 
@@ -94,38 +108,49 @@ fn respond_initialize( stdin: &mut Stdin, id: RequestId, param: InitializeParam,
     let id = ResponseId::from(id);
     let res = ResponseMessage::with_response(id,ResponseEnum::Initialize(Default::default()));
     let json_res = serde_json::to_string(&res)?;
-    stdout.write_all(&format!("Content-Length: {}\r\n\r\n",json_res.len()).into_bytes());
-    stdout.write_all(&json_res.into_bytes())?;
-    stdout.flush();
-    log_info(log_file,&format!("sent response : {:?}\n",res));
-    if let Ok(s) = serde_json::to_string(&res) {
-        log_info(data_log_file,&format!(">\n{}\n",&s));
-    }else {
-        log_info(log_file,&format!("failed response : {:?}\n",res));
-        return Err(Error::new(ErrorKind::InvalidData,"could not convert response message for initialization"));
-    }
+    write_message(&mut stdout,&json_res)?;
+    log_info(log_file,&format!("sent response : {:?} - {}\n",res,&json_res));
+    log_info(data_log_file,&format!("->\n{}\n",&json_res));
     //read initialized notification
     log_info(log_file,&format!("read initialize notification\n"));
     let header = parseHeader(stdin)?;
-    let mut buffer = Vec::with_capacity(5000);
+    let mut buffer = Vec::new();
     buffer.resize(header.content_length,0);
     let read = stdin.read_exact(&mut buffer).unwrap();
     let notif:Notification = serde_json::from_slice(&buffer).unwrap();
     if notif.isMethod("initialized") {
         log_info(log_file,"client: sent initialized notification");
+    }else {
+        return Err(Error::new(ErrorKind::Other,"Did not receive initialized notification after initialize result"));
     }
+    Ok(())
+}
+
+fn respond_completion(id: RequestId, param: CompletionParam, log_file: &mut File, data_log_file: &mut File) -> std::io::Result<()>{
+    let mut stdout = std::io::stdout();
+    let id = ResponseId::from(id);
+    let res = ResponseMessage::with_response(id,ResponseEnum::Completion(vec![
+            CompletionItem{label:String::from("Hello world"), documentation:String::from("Its hello world duh")},
+            CompletionItem{label:String::from("Hello today"), documentation:String::from("Its hello today duh")},
+            CompletionItem{label:String::from("Hello tomorrow"), documentation:String::from("Its hello tomorrow duh")},
+
+    ]));
+    let json_res = serde_json::to_string(&res)?;
+    write_message(&mut stdout,&json_res)?;
+    log_info(log_file,&format!("sent response : {:?} - {}\n",res,&json_res));
+    log_info(data_log_file,&format!("->\n{}\n",&json_res));
     Ok(())
 }
 
 
 fn main() -> std::io::Result<()> {
     let mut stdin = io::stdin();
-    let exist = std::fs::exists("./log")?;
+    let exist = std::fs::exists("/home/punith2/dev/lsp/log")?;
     if !exist {
         std::fs::create_dir("log")?;
     }
-    let mut log_file = File::create("./log/log.txt")?;
-    let mut data_log_file = File::create("./log/data_log.txt")?;
+    let mut log_file = File::create("/home/punith2/dev/lsp/log/log.txt")?;
+    let mut data_log_file = File::create("/home/punith2/dev/lsp/log/data_log.txt")?;
     loop{
         processMessage(&mut stdin,&mut log_file,&mut data_log_file)?;
     }
